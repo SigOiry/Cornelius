@@ -1,4 +1,5 @@
 import type { VoiceUsageView } from '../shared/voice-usage';
+import { nextBusTestCommand } from '../shared/transport-test';
 import type { GooglePhotosSettings, GooglePhotosView } from '../shared/google-photos';
 import type { CustomProviderSettings, CustomProviderView } from '../shared/custom-provider';
 import type { Opening } from '../shared/opening';
@@ -559,6 +560,14 @@ export const api = {
     request<void>(`/api/admin/addons/instances/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   testAddonInstance: (id: string) =>
     post<AddonTestResult>(`/api/admin/addons/instances/${encodeURIComponent(id)}/test`, {}, slow),
+  testTransportOnMirror: (id: string) =>
+    post<{ shown: true }>(
+      `/api/admin/addons/instances/${encodeURIComponent(id)}/mirror-test`,
+      {
+        command: nextBusTestCommand,
+      },
+      slow,
+    ),
   validateAddonConfig: (addonId: string, config: Record<string, unknown>) =>
     post<{ errors: AddonConfigError[] }>(
       `/api/admin/addons/${encodeURIComponent(addonId)}/validate`,

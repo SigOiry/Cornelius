@@ -713,10 +713,15 @@ function InstanceRow({
   const summary = instance.preview ?? null;
   const spoken = spokenPhrase(definition.display?.spoken, instance.ref, instance.label);
 
-  async function test() {
+  async function test(onMirror = false) {
     setTesting(true);
     setTestNote(null);
     try {
+      if (onMirror) {
+        await api.testTransportOnMirror(instance.id);
+        setTestNote({ text: 'Carte envoyée au miroir.', failed: false });
+        return;
+      }
       const result = await api.testAddonInstance(instance.id);
       setTestNote(
         result.error
@@ -773,6 +778,16 @@ function InstanceRow({
             <FlaskConical className={testing ? 'animate-pulse' : undefined} />
             {testing ? 'Test…' : 'Tester'}
           </Button>
+          {definition.id === 'transports_fvg' && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={testing || !instance.enabled}
+              onClick={() => void test(true)}
+            >
+              Tester sur le miroir
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"

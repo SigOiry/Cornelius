@@ -227,6 +227,27 @@ test('un outil de module affiche la carte spécialisée, renvoie le résultat et
   assert.equal(f.sent.filter((event) => event.type === 'response.create').length, 1);
 });
 
+test('le test du miroir affiche une carte de module pendant une conversation active', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const card = {
+    schemaVersion: 1,
+    cardType: 'module',
+    addonId: 'transports_fvg',
+    instanceRef: 'bus',
+    title: 'Trajet vers Travail',
+    primaryValue: 'Bus 51',
+    subtitle: null,
+    description: 'Bus vers le travail.',
+    items: [],
+    sources: ['tpl-fvg'],
+    snapshotId: 'trip-test',
+    stale: false,
+  };
+  assert.equal(f.controller.showModuleTestCard(f.scope, card, null), true);
+  assert.deepEqual(f.controller.snapshot().state.cards[0]?.content, card);
+});
+
 test('une action en attente de confirmation ne dessine aucune carte et n’envoie rien avant accord', async (t) => {
   const f = fixture(t);
   await f.ready();

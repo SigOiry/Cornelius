@@ -1023,6 +1023,7 @@ export async function createApp(
   });
   registerAddons(app, {
     runtime: addonRuntime,
+    controller,
     actions: actionExecutor,
     instances: addonInstances,
     actionRepository,

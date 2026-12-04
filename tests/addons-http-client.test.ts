@@ -60,6 +60,20 @@ test('redirections GET suivies, adresse finale donnée, en-têtes sensibles reti
   assert.equal(seen[2]!.headers.Accept, 'application/rss+xml');
 });
 
+test('un GET sans redirection n’envoie rien à la cible et ignore le cache des GET redirigés', async (t) => {
+  const url = 'http://127.0.0.1:8080/geocode';
+  const dest = 'https://ailleurs.example/resultat';
+  const seen = network(t, { [url]: redirect(dest), [dest]: () => new Response('ok') });
+  const client = createHttpClient();
+  await client.fetch({ url, cacheMs: 60_000 });
+  const rejected = await failure(client.fetch({ url, cacheMs: 60_000, redirect: 'error' }));
+  assert.equal(rejected.code, 'upstream');
+  assert.deepEqual(
+    seen.map((call) => call.url),
+    [url, dest, url],
+  );
+});
+
 test('pas de redirection pour un POST, ni vers http, ni au-delà de trois', async (t) => {
   network(t, {
     'https://a.example/action': redirect('https://b.example/action', 307),

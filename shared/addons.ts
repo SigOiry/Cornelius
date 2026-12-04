@@ -45,6 +45,26 @@ export interface ModuleSnapshot<TData extends Record<string, unknown> = Record<s
   data: TData | null;
 }
 
+/** Coordonnées WGS84 en degrés décimaux. */
+export interface MapPoint {
+  lat: number;
+  lon: number;
+}
+
+export interface MapMarker extends MapPoint {
+  label: string;
+  kind: 'origin' | 'destination' | 'stop' | 'vehicle';
+  /** Heure du relevé, pas heure de génération de la carte. */
+  observedAt?: string;
+}
+
+/** Carte schématique, sans fond distant ni code fourni par le module. */
+export interface CardMap {
+  label: string;
+  routes: { label: string; color?: string; points: MapPoint[] }[];
+  markers: MapMarker[];
+}
+
 /** Carte spécialisée remplie par le serveur depuis un snapshot valide. */
 export interface ModuleCard {
   schemaVersion: 1;
@@ -61,6 +81,7 @@ export interface ModuleCard {
   sources: string[];
   snapshotId: string;
   stale: boolean;
+  map?: CardMap;
 }
 
 export interface AddonHttpRequest {
@@ -70,6 +91,8 @@ export interface AddonHttpRequest {
   body?: string;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Refuse les redirections avant de contacter une autre URL. */
+  redirect?: 'error';
   signal?: AbortSignal;
   /**
    * GET seulement : réponse 200 gardée en mémoire et partagée, entre sources et modules,
@@ -98,6 +121,7 @@ export interface AddonHttpResponse {
 
 /** Fourni par le cœur. Un module ne crée jamais son propre client réseau. */
 export interface AddonHttpClient {
+  readonly supportsRedirectError?: true;
   fetch(request: AddonHttpRequest): Promise<AddonHttpResponse>;
 }
 
@@ -196,6 +220,8 @@ export interface AddonPresentContext {
   now(): number;
   /** Fuseau horaire du foyer (IANA, par exemple « Europe/Paris »). */
   timeZone: string;
+  /** Présent si le cœur sait afficher `AddonPresentation.map`. */
+  cardMaps?: true;
 }
 
 export interface AddonPresentation {
@@ -209,6 +235,7 @@ export interface AddonPresentation {
   /** Faits courts destinés à l'oral. */
   summary: string;
   sources?: string[];
+  map?: CardMap;
 }
 
 /** Présentation permanente distincte des cartes de conversation. Texte uniquement. */

@@ -7,6 +7,7 @@ import { BrowserCamera } from '../camera/BrowserCamera';
 import { Orb } from './Orb';
 import { AmbientModules } from './AmbientModules';
 import { CardIconView } from './card-icons';
+import { ConversationMap } from './ConversationMap';
 import { rowKind } from './fit';
 import { AlarmRinging } from './AlarmRinging';
 import { AlarmBand } from './AlarmBand';
@@ -296,8 +297,8 @@ export function Mirror({ connection }: { connection: MirrorConnection }) {
           .filter(
             (card) =>
               card.expiresAt > now &&
-              state.session.interactionId !== null &&
               card.interactionId === state.session.interactionId &&
+              (card.interactionId !== null || ['idle', 'blocked'].includes(phase)) &&
               card.profileEpoch === state.session.profileEpoch &&
               card.contextVersion === state.session.contextVersion &&
               (!card.profileId || card.profileId === state.activeProfile?.id),
@@ -590,6 +591,7 @@ export const Card = memo(function Card({
   secondary?: boolean;
 }) {
   const content = card.content;
+  const map = content.cardType === 'module' ? content.map : undefined;
   // Une image s’affiche seule : ni titre, ni prompt (parfois en anglais pour le modèle).
   if (content.cardType === 'image')
     return (
@@ -610,7 +612,7 @@ export const Card = memo(function Card({
     );
   return (
     <article
-      className={`display-card ${secondary ? 'display-card-secondary' : 'display-card-main'}`}
+      className={`display-card ${secondary ? 'display-card-secondary' : 'display-card-main'}${map ? ' display-card-map' : ''}`}
       data-kind={cardKind(card)}
     >
       <div className="card-surface">
@@ -644,6 +646,7 @@ export const Card = memo(function Card({
             </dl>
           )}
         </div>
+        {map && <ConversationMap key={card.id} map={map} />}
         {card.sources.length > 0 && (
           <div className="card-source">
             <span>

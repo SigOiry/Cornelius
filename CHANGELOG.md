@@ -6,7 +6,7 @@ Le fonctionnement actuel est décrit dans la [documentation](docs/README.md). Ce
 
 ## Non publié
 
-Rien pour l’instant.
+- **Miroir : cartes géographiques de conversation.** Un module peut afficher un trajet coloré et des repères dans sa carte. La carte se déplace et se zoome sans charger de fond externe.
 
 ## 0.4.1 · 2026-11-25
 

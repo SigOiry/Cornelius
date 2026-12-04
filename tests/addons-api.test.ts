@@ -12,7 +12,7 @@ const origin = 'http://localhost';
 const password = 'mot-de-passe-modules-1234';
 
 /** Serveur complet en mémoire, connecté en administrateur. */
-async function fixture(t: TestContext, overrides: Partial<AppConfig> = {}) {
+async function fixture(t: TestContext, overrides: Partial<AppConfig> = {}, now?: () => number) {
   const imageRoot = mkdtempSync(join(tmpdir(), 'cornelius-addons-api-'));
   const config: AppConfig = {
     databasePath: ':memory:',
@@ -25,6 +25,7 @@ async function fixture(t: TestContext, overrides: Partial<AppConfig> = {}) {
   };
   const services = await createApp(config, {
     timers: false,
+    now,
     imageGenerationRoot: imageRoot,
     modelLauncher: () =>
       spawn(
@@ -67,6 +68,99 @@ interface SecretView {
   optional: boolean;
   configured: boolean;
 }
+
+test('la question du prochain bus affiche le résultat sur le miroir sans ouvrir la voix', async (t) => {
+  const f = await fixture(t, { modulesDir: join(import.meta.dirname, 'e2e', 'modules') });
+  const created = await f.inject('POST', '/api/admin/addons/instances', {
+    addonId: 'transports_fvg',
+    profileId: null,
+    ref: 'bus',
+    label: 'Bus',
+    config: {},
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const url = `/api/admin/addons/instances/${created.json().id}/mirror-test`;
+  const command = 'Quand est le prochain bus vers le travail';
+  const refused = await f.app.inject({
+    method: 'POST',
+    url,
+    headers: { origin },
+    payload: { command },
+  });
+  assert.equal(refused.statusCode, 401);
+  const before = f.controller.snapshot().state.session;
+  assert.equal((await f.inject('POST', url, { command: 'Autre question' })).statusCode, 400);
+  const result = await f.inject('POST', url, { command });
+  assert.equal(result.statusCode, 200, result.body);
+  const { state } = f.controller.snapshot();
+  assert.equal(state.session.interactionId, before.interactionId);
+  assert.equal(state.cards[0]?.content.title, 'Trajet vers Travail');
+  assert.equal(state.cards.length, 1);
+  f.controller.tick();
+  assert.equal(f.controller.snapshot().state.cards[0]?.id, state.cards[0]?.id);
+});
+
+test('le test miroir utilise la source personnelle malgré une référence identique dans le foyer', async (t) => {
+  let now = Date.parse('2026-09-16T12:00:00Z');
+  const f = await fixture(
+    t,
+    { modulesDir: join(import.meta.dirname, 'e2e', 'modules') },
+    () => now,
+  );
+  f.live.setGateway({
+    async create() {
+      throw new Error('Connexion Live inattendue');
+    },
+    attach() {
+      throw new Error('Connexion Live inattendue');
+    },
+  });
+  const profile = await f.inject('POST', '/api/admin/profiles', { name: 'Alice' });
+  assert.equal(profile.statusCode, 201, profile.body);
+  const { id: profileId } = profile.json<{ id: string }>();
+  const source = { addonId: 'transports_fvg', ref: 'bus', config: {} };
+  const household = await f.inject('POST', '/api/admin/addons/instances', {
+    ...source,
+    profileId: null,
+    label: 'Bus du foyer',
+  });
+  assert.equal(household.statusCode, 201, household.body);
+  const personal = await f.inject('POST', '/api/admin/addons/instances', {
+    ...source,
+    profileId,
+    label: 'Bus personnel',
+  });
+  assert.equal(personal.statusCode, 201, personal.body);
+  const url = `/api/admin/addons/instances/${personal.json<{ id: string }>().id}/mirror-test`;
+  const payload = { command: 'Quand est le prochain bus vers le travail' };
+  assert.equal((await f.inject('POST', url, payload)).statusCode, 409);
+
+  f.controller.heartbeat();
+  f.controller.setBrowserAudioReady(true);
+  for (const sequence of [1, 2]) {
+    f.controller.observe({
+      schemaVersion: 1,
+      producerBootId: 'camera',
+      sequence,
+      observedAt: now,
+      health: 'ok',
+      presence: true,
+      engaged: true,
+      people: [{ trackId: 'person', profileId }],
+    });
+    now += 900;
+  }
+  const scope = f.controller.scope();
+  f.controller.sessionStarted(scope);
+  f.controller.controlAttached(scope);
+  assert.equal(f.controller.activeProfile()?.id, profileId);
+  assert.equal(f.controller.sessionState().phase, 'ready');
+
+  const result = await f.inject('POST', url, payload);
+  assert.equal(result.statusCode, 200, result.body);
+  assert.deepEqual(result.json(), { shown: true });
+  assert.equal(f.controller.snapshot().state.cards[0]?.content.title, 'Trajet vers Travail');
+});
 
 test('le catalogue dit quels jetons manquent, sans jamais renvoyer leur valeur', async (t) => {
   const missing = await fixture(t);

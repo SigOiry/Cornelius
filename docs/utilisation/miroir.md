@@ -72,6 +72,7 @@ Quand la voix n’est pas encore autorisée, la ligne reste vide : c’est le bo
 Quand une réponse contient une date, un chiffre, une liste ou une comparaison, Cornelius l’affiche aussi sur une carte en verre, qui semble naître de l’orbe. Le nombre de cartes à l’écran, leur durée d’affichage et leur forme au second plan se règlent dans **Modules → Cartes**.
 
 - Trois cartes au plus : une carte principale, et jusqu’à deux cartes complémentaires plus petites. Une nouvelle carte devient la principale.
+- Si un module fournit une carte géographique, faites-la glisser pour vous déplacer, utilisez **+**, **−** et **Recentrer la carte**, ou sélectionnez un repère pour lire son libellé et, si elle est disponible, l’heure du relevé. Au clavier, les flèches déplacent la carte. Le tracé est schématique, sans fond de rues. Sur un téléphone en portrait, les cartes complémentaires sont condensées pour laisser la place à la carte principale.
 - Le petit titre de la carte dit d’où elle vient : « Réponse » pour une réponse de Cornelius, ou le nom du module (« Heure », « Météo », « Bus »). Il se termine par « · hors ligne » quand la donnée n’a pas pu être rafraîchie.
 - La teinte du verre change selon la famille de la carte : on reconnaît une carte météo ou une carte de transports avant de la lire.
 - Une réponse tirée du web cite ses sources en bas de la carte.

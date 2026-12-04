@@ -209,7 +209,7 @@ export class AddonRuntime {
   }
 
   private presentContext(instance: AddonInstance) {
-    return { instance, now: this.now, timeZone: this.timeZone };
+    return { instance, now: this.now, timeZone: this.timeZone, cardMaps: true as const };
   }
 
   list(): AddonDefinition[] {
@@ -292,12 +292,14 @@ export class AddonRuntime {
     return this.addons.get(addonId)?.sourceLabel ?? addonId;
   }
 
+  /** Un test d’administration peut cibler l’ID d’une source autorisée plutôt que sa référence. */
   async invoke(
     name: string,
     profileId: string | null,
     instanceRef: string | null,
     signal: AbortSignal,
     args: unknown = {},
+    instanceId?: string,
   ): Promise<{ outcome: AddonReadOutcome; tool: ToolResult } | null> {
     const parsed = this.parseTool(name);
     if (!parsed) return null;
@@ -334,6 +336,7 @@ export class AddonRuntime {
       query,
       Object.keys(checked.args).length ? checked.args : null,
       tool.play === true,
+      instanceId,
     );
     return { outcome, tool: this.toolResult(outcome) };
   }
@@ -521,16 +524,20 @@ export class AddonRuntime {
     addonId: string,
     profileId: string | null,
     instanceRef: string | null,
+    instanceId?: string,
   ): { instance: AddonInstance } | AddonReadFailure {
     const candidates = this.options.instances
       .instancesFor(addonId, profileId)
-      .filter((instance) => instance.enabled);
+      .filter(
+        (instance) => instance.enabled && (instanceId === undefined || instance.id === instanceId),
+      );
     if (candidates.length === 0)
       return fail('Aucune source configurée pour cette demande.', {
         code: 'config_invalid',
         message: 'Aucune instance active pour ce module.',
         retryable: false,
       });
+    if (instanceId !== undefined) return { instance: candidates[0]! };
     if (instanceRef) {
       const match = candidates.find((instance) => instance.ref === instanceRef);
       if (match) return { instance: match };
@@ -563,6 +570,7 @@ export class AddonRuntime {
     query: string | null = null,
     args: ToolArgs | null = null,
     play = false,
+    instanceId?: string,
   ): Promise<AddonReadOutcome> {
     // Un outil de lecture est toujours à la demande : un flux ne se ressert pas d'un cache.
     const onDemand = query !== null || args !== null || play;
@@ -573,7 +581,7 @@ export class AddonRuntime {
         message: 'Addon inconnu.',
         retryable: false,
       });
-    const resolved = this.instanceFor(addonId, profileId, instanceRef);
+    const resolved = this.instanceFor(addonId, profileId, instanceRef, instanceId);
     if ('ok' in resolved) return resolved;
     const instance = resolved.instance;
     let snapshot: ModuleSnapshot;
@@ -647,6 +655,7 @@ export class AddonRuntime {
       sources: presentation.sources ?? [],
       snapshotId: snapshot.snapshotId,
       stale,
+      ...(presentation.map === undefined ? {} : { map: presentation.map }),
     };
     // Une carte hors contrat (titre trop long, trop de lignes…) serait refusée à l'affichage
     // alors que l'outil aurait répondu « réussi » : l'échec est dit ici, détails au journal.

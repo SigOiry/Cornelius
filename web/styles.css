@@ -886,6 +886,115 @@ body {
   min-height: 0;
   overflow: hidden;
 }
+.conversation-map {
+  display: grid;
+  flex-shrink: 0;
+  gap: 5px;
+  min-width: 0;
+  margin: 0.75em 0 0;
+  padding: 6px 8px;
+  border: 1px solid #6f9fa77a;
+  border-radius: 12px;
+  color: #e5eee6;
+  background: #101d24;
+  font-size: var(--mirror-text-label);
+}
+.conversation-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.conversation-map-toolbar > div {
+  display: flex;
+  gap: 4px;
+}
+.conversation-map button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid #698895;
+  border-radius: 6px;
+  background: #21323b;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.conversation-map button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.conversation-map svg {
+  display: block;
+  width: 100%;
+  height: clamp(85px, 22dvh, 185px);
+  border-radius: 7px;
+  background-color: #15252e;
+  background-image:
+    linear-gradient(#3e5b603b 1px, transparent 1px),
+    linear-gradient(90deg, #3e5b603b 1px, transparent 1px);
+  background-size: 20px 20px;
+  touch-action: none;
+  cursor: grab;
+}
+.conversation-map svg:active {
+  cursor: grabbing;
+}
+.conversation-map :focus-visible {
+  outline: 2px solid #f5df98;
+  outline-offset: 2px;
+}
+.conversation-map-marker {
+  cursor: pointer;
+}
+.conversation-map-marker text {
+  fill: #10232c;
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.conversation-map-dot {
+  fill: #c8dce2;
+  stroke: #15252e;
+  stroke-width: 2;
+}
+.conversation-map-dot[data-kind='origin'] {
+  fill: #9deab7;
+}
+.conversation-map-dot[data-kind='destination'] {
+  fill: #ffb86b;
+}
+.conversation-map-dot[data-kind='vehicle'] {
+  fill: #67dfff;
+}
+.conversation-map-marker[aria-pressed='true'] .conversation-map-dot,
+.conversation-map-marker:focus-visible .conversation-map-dot {
+  stroke: #fff1b1;
+}
+.conversation-map figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.55em;
+  overflow: auto;
+  max-height: 3.2em;
+}
+.conversation-map-leg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.conversation-map-leg > span {
+  width: 0.8em;
+  height: 0.3em;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.display-card-secondary .conversation-map svg {
+  height: clamp(70px, 13dvh, 105px);
+}
+.display-card-map .card-body {
+  overflow: auto;
+}
 .display-card-image .card-surface {
   overflow: hidden;
 }
@@ -1227,6 +1336,34 @@ body {
 
 /* Portrait peu haut (téléphone) : carte principale resserrée. */
 @media (orientation: portrait) and (max-height: 900px) {
+  /* Les cartes complémentaires gardent leur texte sans réduire la carte principale. */
+  .mirror-card-rail-secondary .conversation-map {
+    display: none;
+  }
+  .mirror-card-rail-main .conversation-map svg {
+    height: clamp(68px, 11dvh, 100px);
+  }
+  .mirror-page .mirror-card-rail-main .display-card-map .card-surface {
+    padding: calc(8 * var(--mirror-scale));
+    overflow-y: auto;
+  }
+  .mirror-card-rail-main .display-card-map .card-kicker,
+  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
+    .mirror-card-rail-secondary
+    .card-body,
+  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
+    .mirror-card-rail-secondary
+    .card-source {
+    display: none;
+  }
+  .mirror-page .mirror-card-rail-main .display-card-map .card-value {
+    font-size: calc(20 * var(--mirror-scale));
+  }
+  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
+    .mirror-card-rail-secondary
+    .card-surface {
+    padding: calc(6 * var(--mirror-scale)) calc(12 * var(--mirror-scale));
+  }
   .display-card {
     --card-padding: calc(16 * var(--mirror-scale)) calc(18 * var(--mirror-scale));
   }

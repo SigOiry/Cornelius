@@ -199,6 +199,8 @@ async function send(request: AddonHttpRequest, signal: AbortSignal): Promise<Fet
     const location = response.headers.get('location');
     if (redirectStatuses.has(response.status) && location) {
       await response.body?.cancel().catch(() => {});
+      if (request.redirect === 'error')
+        throw new AddonCollectError('upstream', 'Redirection de la source refusée.', false);
       if (method !== 'GET' || hop >= maxRedirects)
         throw new AddonCollectError(
           'upstream',
@@ -249,7 +251,12 @@ class SharedCache {
     const headers = Object.entries(request.headers ?? {})
       .map(([name, value]) => [name.toLowerCase(), value])
       .sort(([a], [b]) => (a! < b! ? -1 : 1));
-    return JSON.stringify([request.url, headers, request.maxBytes ?? defaultMaxBytes]);
+    return JSON.stringify([
+      request.url,
+      headers,
+      request.maxBytes ?? defaultMaxBytes,
+      request.redirect,
+    ]);
   }
 
   get(key: string): Fetched | null {
@@ -322,6 +329,7 @@ export function createHttpClient(options: { now?: () => number } = {}): AddonHtt
   }
 
   return {
+    supportsRedirectError: true,
     async fetch(request: AddonHttpRequest): Promise<AddonHttpResponse> {
       if (request.signal?.aborted)
         throw new AddonCollectError('unavailable', 'Collecte annulée.', true);

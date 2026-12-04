@@ -9,6 +9,8 @@ import {
 import { compile } from '../shared/validation.js';
 import { safeUrl } from './addons/http.js';
 import type { AddonRuntime } from './addons/runtime.js';
+import type { SessionController } from './controller.js';
+import { nextBusTestCommand } from '../shared/transport-test.js';
 import type { ActionExecutor } from './actions.js';
 import type { DiagnosticLog } from './logs.js';
 import type { ActionRepository, AddonRepository, ProfileRepository } from './storage.js';
@@ -167,6 +169,7 @@ export function registerAddons(
   app: FastifyInstance,
   services: {
     runtime: AddonRuntime;
+    controller?: SessionController;
     actions: ActionExecutor;
     instances: AddonRepository;
     actionRepository: ActionRepository;
@@ -185,6 +188,7 @@ export function registerAddons(
       request.method !== 'GET' &&
       request.url.startsWith('/api/admin/addons') &&
       !request.url.endsWith('/validate') &&
+      !request.url.endsWith('/mirror-test') &&
       reply.statusCode < 400
     )
       services.onChanged?.();
@@ -354,6 +358,53 @@ export function registerAddons(
         services.logs.write('error', 'addon', 'Test de module impossible', { error });
         return reply.code(400).send({ error: 'Test impossible.' });
       }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { command?: string } }>(
+    '/api/admin/addons/instances/:id/mirror-test',
+    admin,
+    async (request, reply) => {
+      const instance = instances.getInstance(request.params.id);
+      if (instance?.addonId !== 'transports_fvg')
+        return reply.code(404).send({ error: 'Source Transports FVG introuvable.' });
+      if (request.body?.command !== nextBusTestCommand)
+        return reply.code(400).send({ error: 'Question de test inconnue.' });
+      if (!instance.enabled)
+        return reply.code(409).send({ error: 'Activez la source avant de la tester.' });
+      const controller = services.controller;
+      if (!controller) return reply.code(409).send({ error: 'Miroir indisponible.' });
+      const scope = controller.scope();
+      const profileId = controller.activeProfile()?.id ?? null;
+      if (instance.profileId !== null && (instance.profileId !== profileId || !scope.interactionId))
+        return reply
+          .code(409)
+          .send({ error: 'Ouvrez une conversation sur le miroir avec le profil de cette source.' });
+      const result = await runtime.invoke(
+        'transports_fvg__trip',
+        instance.profileId,
+        null,
+        new AbortController().signal,
+        { instanceRef: instance.ref, query: 'Travail' },
+        instance.id,
+      );
+      if (!result)
+        return reply
+          .code(409)
+          .send({ error: 'Cette version de Transports FVG ne propose pas de trajet.' });
+      const { outcome } = result;
+      if (!outcome.ok) return reply.code(422).send({ error: outcome.summary });
+      const current = instances.getInstance(instance.id);
+      if (
+        outcome.instance.id !== instance.id ||
+        !current?.enabled ||
+        current.profileId !== instance.profileId ||
+        !controller.showModuleTestCard(scope, outcome.card, instance.profileId)
+      )
+        return reply
+          .code(409)
+          .send({ error: 'La carte n’a pas pu être affichée sur le miroir. Réessayez.' });
+      return { shown: true };
     },
   );
 

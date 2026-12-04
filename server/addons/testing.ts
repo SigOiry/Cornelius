@@ -125,6 +125,7 @@ export function createTestModule(
   let routes: TestRoutes = options.routes ?? {};
   const calls: AddonHttpRequest[] = [];
   const http: AddonHttpClient = {
+    supportsRedirectError: true,
     async fetch(request) {
       calls.push(request);
       if (typeof routes === 'function') return asResponse(routes(request));

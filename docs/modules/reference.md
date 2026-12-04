@@ -231,6 +231,30 @@ Un champ vide vaut `null`, jamais `''`. Aucun HTML, code ou instruction : du tex
 
 Le cœur ajoute `schemaVersion`, `cardType`, `addonId`, `instanceRef`, `snapshotId` et `stale`, puis vérifie la carte. **En cas de refus** (champ trop long, trop de lignes, chaîne vide) ou si `present` lève une exception, l’outil échoue en `malformed` et Cornelius dit « Données reçues mais illisibles. ». Le journal note « Carte de module non conforme » avec les premières erreurs, ou « Présentation de carte impossible ». Le miroir garde trois cartes au plus.
 
+### Les cartes géographiques de conversation
+
+`present` peut renvoyer un champ facultatif `map`, en plus du texte et du résumé oral. Vérifiez `context.cardMaps` : si ce champ est absent sur un cœur plus ancien, omettez la carte géographique et gardez le texte.
+
+```ts
+const map = context.cardMaps
+  ? {
+      label: 'Trajet en bus',
+      routes: [{
+        label: 'Bus 10',
+        color: '#67DFFF',
+        points: [{ lat: 45.95, lon: 13.47 }, { lat: 45.97, lon: 13.50 }],
+      }],
+      markers: [{ label: 'Départ', kind: 'origin' as const, lat: 45.95, lon: 13.47 }],
+    }
+  : undefined;
+// Ajouter `...(map ? { map } : {})` à la présentation habituelle.
+```
+
+- Utilisez des coordonnées WGS84 en degrés décimaux. `routes` et `markers` sont requis, mais l’une des deux listes peut être vide. Au plus six tracés, de 2 à 512 points chacun, et 32 repères. Les libellés sont limités à 80 caractères. La couleur d’un tracé est facultative, au format `#RRGGBB`.
+- Un repère est de type `origin`, `destination`, `stop` ou `vehicle`. `observedAt` est facultatif, au format ISO 8601 avec fuseau. Pour un véhicule, indiquez l’heure du relevé et non l’heure de création de la carte. Le cœur ne surveille pas la position et n’actualise pas la carte tout seul.
+- Le miroir dessine un schéma interactif sans fond de rues, image distante ni service de tuiles. `map` appartient à la présentation visuelle et n’est pas recopié dans le résultat vocal. Les données de `snapshot.data`, elles, peuvent être envoyées au modèle : n’y mettez pas de coordonnées privées seulement destinées au miroir.
+- Le champ ne s’applique ni à l’affichage permanent ni aux cartes produites directement par le modèle.
+
 ### Les icônes des cartes
 
 Une carte peut porter une icône sur sa valeur principale (`icon` de la présentation) et devant le libellé de chaque ligne (`icon` d’un élément de `items`). L’affichage permanent aussi : `icon` sur `value` et sur ses lignes. Le miroir les dessine à la taille du texte qu’elles précèdent ([web/components/card-icons.tsx](../../web/components/card-icons.tsx)).

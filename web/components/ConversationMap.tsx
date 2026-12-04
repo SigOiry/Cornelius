@@ -1,0 +1,222 @@
+import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import type { CardMap as MapData, MapPoint } from '../../shared/addons';
+
+const width = 360;
+const height = 200;
+const colors = ['#67dfff', '#ffb86b', '#a8e884', '#deafff', '#ff9fac', '#e9dc79'];
+const kinds = { origin: 'Départ', destination: 'Arrivée', stop: 'Arrêt', vehicle: 'Véhicule' };
+const initialView = { x: width / 2, y: height / 2, zoom: 1 };
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/** Place la coupure dans le plus grand intervalle vide et déroule chaque tracé. */
+function project(map: MapData) {
+  const points = [...map.markers, ...map.routes.flatMap((route) => route.points)];
+  const wrap = (lon: number) => ((lon % 360) + 360) % 360;
+  const longitudes = points.map((point) => wrap(point.lon)).sort((a, b) => a - b);
+  let cut = 0;
+  let gap = -1;
+  for (const [index, lon] of longitudes.entries()) {
+    const next = longitudes[index + 1] ?? longitudes[0]! + 360;
+    if (next - lon > gap) {
+      cut = wrap(next);
+      gap = next - lon;
+    }
+  }
+  const referenceLat = points[0]?.lat ?? 0;
+  const ratio = Math.max(0.01, Math.cos((referenceLat * Math.PI) / 180));
+  const coordinates = ({ lat, lon }: MapPoint) => ({
+    x: wrap(lon - cut) * ratio,
+    y: referenceLat - lat,
+  });
+  const markers = map.markers.map(coordinates);
+  const routes = map.routes.map((route) => {
+    const result: { x: number; y: number }[] = [];
+    for (const [index, point] of route.points.entries()) {
+      const previous = route.points[index - 1];
+      result.push(
+        previous
+          ? {
+              x: result[index - 1]!.x + (wrap(point.lon - previous.lon + 180) - 180) * ratio,
+              y: referenceLat - point.lat,
+            }
+          : coordinates(point),
+      );
+    }
+    return result;
+  });
+  const raw = [...markers, ...routes.flat()];
+  const bounds = raw.length ? raw : [{ x: 0, y: 0 }];
+  const left = Math.min(...bounds.map((p) => p.x));
+  const right = Math.max(...bounds.map((p) => p.x));
+  const top = Math.min(...bounds.map((p) => p.y));
+  const bottom = Math.max(...bounds.map((p) => p.y));
+  const scale = Math.min(
+    (width - 72) / Math.max(0.00005, right - left),
+    (height - 72) / Math.max(0.00005, bottom - top),
+  );
+  const fit = ({ x, y }: { x: number; y: number }) => ({
+    x: width / 2 + (x - (left + right) / 2) * scale,
+    y: height / 2 + (y - (top + bottom) / 2) * scale,
+  });
+  return { markers: markers.map(fit), routes: routes.map((route) => route.map(fit)) };
+}
+
+export function ConversationMap({ map }: { map: MapData }) {
+  const projected = useMemo(() => project(map), [map]);
+  const [view, setView] = useState(initialView);
+  const [selected, setSelected] = useState<number | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const marker = selected === null ? undefined : map.markers[selected];
+  const observedAt = marker?.observedAt;
+  const observedTime = observedAt ? Date.parse(observedAt) : NaN;
+  const zoom = (factor: number) =>
+    setView((old) => ({ ...old, zoom: clamp(old.zoom * factor, 1, 8) }));
+  const pan = (dx: number, dy: number) =>
+    setView((old) => ({
+      ...old,
+      x: clamp(old.x + dx / old.zoom, 0, width),
+      y: clamp(old.y + dy / old.zoom, 0, height),
+    }));
+  const move = (event: PointerEvent<SVGSVGElement>) => {
+    const start = drag.current;
+    if (!start || event.pointerId !== start.id) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const pixels = Math.min(box.width / width, box.height / height);
+    if (pixels > 0) pan((start.x - event.clientX) / pixels, (start.y - event.clientY) / pixels);
+    drag.current = { id: start.id, x: event.clientX, y: event.clientY };
+  };
+
+  return (
+    <figure className="conversation-map" aria-label={map.label}>
+      <div className="conversation-map-toolbar">
+        <span>Carte schématique</span>
+        <div>
+          <button
+            type="button"
+            aria-label="Zoom arrière"
+            onClick={() => zoom(1 / 1.5)}
+            disabled={view.zoom <= 1}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom avant"
+            onClick={() => zoom(1.5)}
+            disabled={view.zoom >= 8}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            aria-label="Recentrer la carte"
+            onClick={() => setView(initialView)}
+          >
+            ⌖
+          </button>
+        </div>
+      </div>
+      <svg
+        aria-label="Vue du trajet. Flèches pour déplacer la carte."
+        tabIndex={0}
+        viewBox={`${view.x - width / (2 * view.zoom)} ${view.y - height / (2 * view.zoom)} ${width / view.zoom} ${height / view.zoom}`}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          const directions = {
+            ArrowLeft: [-30, 0],
+            ArrowRight: [30, 0],
+            ArrowUp: [0, -30],
+            ArrowDown: [0, 30],
+          };
+          const delta = directions[event.key as keyof typeof directions];
+          if (!delta) return;
+          event.preventDefault();
+          pan(delta[0]!, delta[1]!);
+        }}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={move}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
+      >
+        {map.routes.map((route, index) => (
+          <polyline
+            key={index}
+            points={projected.routes[index]!.map(({ x, y }) => `${x},${y}`).join(' ')}
+            fill="none"
+            stroke={route.color ?? colors[index]}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          >
+            <title>{route.label}</title>
+          </polyline>
+        ))}
+        {map.markers.map((pin, index) => {
+          const { x, y } = projected.markers[index]!;
+          const symbol = { origin: 'D', destination: 'A', stop: '•', vehicle: 'V' }[pin.kind];
+          return (
+            <g
+              key={index}
+              className="conversation-map-marker"
+              role="button"
+              tabIndex={0}
+              aria-label={pin.label}
+              aria-pressed={selected === index}
+              transform={`translate(${x} ${y}) scale(${1 / view.zoom})`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => setSelected(index)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                setSelected(index);
+              }}
+            >
+              <title>{pin.label}</title>
+              <circle r={15} fill="transparent" />
+              <circle r={9} className="conversation-map-dot" data-kind={pin.kind} />
+              <text dy="0.36em" textAnchor="middle" aria-hidden="true">
+                {symbol}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption aria-live="polite">
+        {marker ? (
+          <span>
+            {kinds[marker.kind]} : {marker.label}
+            {Number.isFinite(observedTime) && (
+              <>
+                {' '}
+                · relevé{' '}
+                <time dateTime={observedAt}>
+                  {new Date(observedTime).toLocaleString('fr-FR', {
+                    timeZone: 'UTC',
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  })}{' '}
+                  UTC
+                </time>
+              </>
+            )}
+          </span>
+        ) : map.routes.length ? (
+          map.routes.map((route, index) => (
+            <span key={index} className="conversation-map-leg">
+              <span aria-hidden="true" style={{ backgroundColor: route.color ?? colors[index] }} />
+              {route.label}
+            </span>
+          ))
+        ) : (
+          'Sélectionnez un repère.'
+        )}
+      </figcaption>
+    </figure>
+  );
+}

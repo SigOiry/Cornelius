@@ -107,6 +107,107 @@ function converse(state: StateEvent['state']) {
   };
 }
 
+test('la carte de conversation permet de zoomer, déplacer et sélectionner un repère', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () =>
+      new AudioContext().createMediaStreamDestination().stream;
+  });
+  const fixture = await mirrorFixture(page, (state) => {
+    converse(state);
+    const card = answerCard(state, 'itineraire', 'Prochain bus');
+    state.cards = [
+      {
+        ...card,
+        content: {
+          schemaVersion: 1,
+          cardType: 'module',
+          addonId: 'transit',
+          instanceRef: null,
+          title: 'Prochain bus',
+          primaryValue: 'Bus 10 · 08:15',
+          subtitle: null,
+          description: null,
+          items: [],
+          sources: [],
+          snapshotId: 'itineraire',
+          stale: false,
+          map: {
+            label: 'Trajet du bus',
+            routes: [
+              {
+                label: 'Ligne 10',
+                color: '#67DFFF',
+                points: [
+                  { lat: 45.95, lon: 13.47 },
+                  { lat: 45.97, lon: 13.5 },
+                ],
+              },
+            ],
+            markers: [
+              {
+                label: 'Bus 10',
+                kind: 'vehicle',
+                lat: 45.96,
+                lon: 13.485,
+                observedAt: '2026-12-04T07:00:00Z',
+              },
+            ],
+          },
+        },
+      },
+    ];
+  });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Activer la voix' }).click();
+    await expect(page.locator('.mirror-hint')).toHaveCount(0);
+    const map = page.getByRole('figure', { name: 'Trajet du bus' });
+    const svg = map.locator('svg');
+    await expect(map).toBeVisible();
+    await expect(svg.locator('polyline')).toHaveAttribute('stroke', '#67DFFF');
+    const initial = await svg.getAttribute('viewBox');
+    await map.getByRole('button', { name: 'Zoom avant' }).click();
+    await expect(svg).not.toHaveAttribute('viewBox', initial!);
+    const zoomed = await svg.getAttribute('viewBox');
+    const box = (await svg.boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 64, box.y + 40, { steps: 4 });
+    await page.mouse.up();
+    await expect(svg).not.toHaveAttribute('viewBox', zoomed!);
+    await map.getByRole('button', { name: 'Recentrer la carte' }).click();
+    await expect(svg).toHaveAttribute('viewBox', initial!);
+    const vehicle = map.getByRole('button', { name: 'Bus 10' });
+    await vehicle.focus();
+    await vehicle.press('Enter');
+    await expect(map.locator('time')).toHaveAttribute('datetime', '2026-12-04T07:00:00Z');
+    await svg.focus();
+    await svg.press('ArrowRight');
+    await expect(svg).not.toHaveAttribute('viewBox', initial!);
+    await page.setViewportSize({ width: 720, height: 1280 });
+    await expect(map.getByRole('button', { name: 'Recentrer la carte' })).toBeInViewport();
+    await expect(svg).toBeInViewport({ ratio: 0.9 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    fixture.publish((state) => {
+      const current = state.cards[0]!;
+      if (current.content.cardType !== 'module') throw new Error('Carte de module attendue.');
+      state.cards.push({
+        ...current,
+        id: 'ancien-trajet',
+        content: { ...current.content, title: 'Trajet précédent' },
+      });
+    });
+    await expect(page.getByRole('heading', { name: 'Trajet précédent' })).toBeVisible();
+    await expect(page.locator('.mirror-card-rail-main .conversation-map svg')).toBeInViewport({
+      ratio: 0.8,
+    });
+  } finally {
+    fixture.close();
+  }
+});
+
 async function expectCenteredMirror(page: Page) {
   await expect(
     page.locator(

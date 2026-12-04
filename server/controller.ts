@@ -415,7 +415,21 @@ export class SessionController {
   /** Cartes affichées, celle du dessus en premier, telles que publiées dans `cards`. */
   displayedCards(): readonly Readonly<DisplayCard>[] {
     const now = this.now();
-    return this.cards.filter((card) => card.expiresAt > now && this.current(card));
+    return this.cards.filter((card) => card.expiresAt > now && this.currentCard(card));
+  }
+
+  private currentCard(card: Scope): boolean {
+    return this.current(card) || this.idleCardScope(card);
+  }
+
+  private idleCardScope(scope: Scope): boolean {
+    return (
+      scope.interactionId === null &&
+      this.session.interactionId === null &&
+      (this.session.phase === 'idle' || this.session.phase === 'blocked') &&
+      scope.profileEpoch === this.session.profileEpoch &&
+      scope.contextVersion === this.session.contextVersion
+    );
   }
 
   voicePhase(): VoiceActivity['phase'] {
@@ -446,7 +460,9 @@ export class SessionController {
     const voice = this.session.mode === 4;
     // Mode voix : aucune minuterie de présence ; l’image courante suffit à l’affichage.
     const engaged = voice ? healthy && this.observation!.engaged : this.isEngaged();
-    const visibleCards = this.cards.filter((card) => card.expiresAt > now && this.current(card));
+    const visibleCards = this.cards.filter(
+      (card) => card.expiresAt > now && this.currentCard(card),
+    );
     const state: MirrorState = {
       setup: { ...this.setup },
       openaiBlocked: this.isOpenAIBlocked(),
@@ -1508,7 +1524,8 @@ export class SessionController {
     this.resetSilence();
     if (this.voice.phase !== 'idle')
       this.voice = { phase: 'idle', startedAt: this.now(), endsAt: null };
-    this.cards = [];
+    // La surveillance de la voix peut appeler close() même sans conversation active.
+    this.cards = this.cards.filter((card) => this.idleCardScope(card));
     this.webSearchActive = false;
     this.session.microphoneEnabled = false;
     if (!['connecting', 'ready'].includes(this.session.phase)) return;
@@ -1619,6 +1636,31 @@ export class SessionController {
       return false;
     }
     return this.pushCard(scope, callId, content, validUntil, false, []);
+  }
+
+  /** Test explicite de l’administration : à l’arrêt, seules les sources du foyer sont visibles. */
+  showModuleTestCard(scope: Scope, content: unknown, owner: string | null): boolean {
+    if (!validators.moduleCard(content) || (owner !== null && owner !== this.profile?.id))
+      return false;
+    const now = this.now();
+    const until = now + 60_000;
+    if (scope.interactionId !== null)
+      return this.showModuleCard(scope, randomUUID(), content, until);
+    if (owner !== null || !this.idleCardScope(scope)) return false;
+    this.cards = [
+      {
+        id: randomUUID(),
+        ...scope,
+        profileId: null,
+        createdAt: now,
+        expiresAt: Math.min(until, now + this.cardSettings.lifetimeMs),
+        content: structuredClone(content),
+        sources: content.sources.map((id) => ({ id, title: id })),
+        stale: content.stale,
+      },
+    ];
+    this.publish();
+    return true;
   }
 
   /** Une illustration est liée à la carte principale qui l’a déclenchée. */
@@ -1938,7 +1980,7 @@ export class SessionController {
       this.measureClosure();
       this.release('Clôture non confirmée.');
     }
-    this.cards = this.cards.filter((card) => card.expiresAt > now && this.current(card));
+    this.cards = this.cards.filter((card) => card.expiresAt > now && this.currentCard(card));
     this.settleDiagnostic();
     this.publish();
   }
