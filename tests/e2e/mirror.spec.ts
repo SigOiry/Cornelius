@@ -187,6 +187,7 @@ test('la carte de conversation permet de zoomer, déplacer et sélectionner un r
       'border-top-color',
       'rgb(103, 223, 255)',
     );
+    await expect(text.locator('dt').first()).toHaveCSS('color', 'rgb(103, 223, 255)');
     await expect(svg.getByRole('button', { name: 'Domicile' })).toBeVisible();
     await expect(svg.getByRole('button', { name: 'Destination' })).toBeVisible();
     const initial = await svg.getAttribute('viewBox');

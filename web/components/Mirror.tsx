@@ -648,7 +648,7 @@ export const Card = memo(function Card({
                     : undefined;
                 return (
                   <div key={`${item.label}-${index}`} data-row={rowKind(item)}>
-                    <dt>
+                    <dt style={route ? { color: route.color } : undefined}>
                       {route && (
                         <>
                           <span className="card-route-number" style={{ borderColor: route.color }}>
