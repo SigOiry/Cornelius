@@ -1,4 +1,5 @@
 import type { VoiceProvider } from '../shared/voice-provider.js';
+import type { CameraSource } from '../shared/camera.js';
 import { DEFAULT_CARD_SETTINGS, type CardSettings } from '../shared/cards.js';
 import { ORB_SCALE_DEFAULT } from '../shared/display.js';
 import { DEFAULT_LIVE_VOICE, type LiveVoice } from '../shared/voices.js';
@@ -105,6 +106,7 @@ export interface SessionTransport {
 
 const limits = {
   sensorMs: 2000,
+  browserCameraGapMs: 1000,
   browserMs: 5000,
   connectionMs: 5000,
   closeMs: 5000,
@@ -198,6 +200,7 @@ export class SessionController {
   private imageActivity: ImageGenerationActivity | null = null;
   private observation: PerceptionObservation | null = null;
   private rawObservation: PerceptionObservation | null = null;
+  private observationSource: CameraSource = 'server';
   private perceptionListeners = new Set<() => void>();
   subscribePerception(listener: () => void): () => void {
     this.perceptionListeners.add(listener);
@@ -348,6 +351,21 @@ export class SessionController {
       !!this.observation &&
       this.observation.health === 'ok' &&
       this.now() - this.observation.observedAt < limits.sensorMs
+    );
+  }
+
+  private bridgingBrowserCameraGap(now: number): boolean {
+    // Garder uniquement la conversation déjà prête, sans rendre l’ancienne image fraîche.
+    // Le délai part de la capture : les répétitions d’une même image ne le prolongent pas.
+    const last = this.rawObservation;
+    return (
+      this.session.phase === 'ready' &&
+      this.observationSource === 'browser' &&
+      this.setup.perception &&
+      last?.health === 'ok' &&
+      last.presence &&
+      !this.crowdedPrivacy() &&
+      now - last.observedAt < limits.sensorMs + limits.browserCameraGapMs
     );
   }
 
@@ -629,7 +647,7 @@ export class SessionController {
       this.retiredProducers.delete(this.retiredProducers.values().next().value!);
   }
 
-  observe(input: PerceptionObservation): boolean {
+  observe(input: PerceptionObservation, source: CameraSource = 'server'): boolean {
     const now = this.now();
     if (
       !validateObservation(input) ||
@@ -649,6 +667,7 @@ export class SessionController {
       return true;
     }
     this.rawObservation = structuredClone(input);
+    this.observationSource = source;
     for (const listener of this.perceptionListeners) listener();
     if (previous && previous.producerBootId !== input.producerBootId) {
       this.retireProducer(previous.producerBootId);
@@ -1937,7 +1956,7 @@ export class SessionController {
       if (this.replyFinished(now)) this.close('Fin de conversation après la réponse.');
       else if (this.silenceExpired(now)) this.close('Fin de conversation après silence.');
     } else {
-      if (!this.sensorHealthy()) {
+      if (!this.sensorHealthy() && !this.bridgingBrowserCameraGap(now)) {
         this.resetPresence();
         this.close('Perception sans nouvelles observations.');
         this.changeProfile(null, 'household', false);

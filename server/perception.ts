@@ -251,13 +251,14 @@ export class PerceptionBridge {
           this.browserCameraSupported = event.source === 'browser';
           this.diagnostic = null;
           this.changed();
+        } else if (event.type === 'observation') {
+          const source = this.cameraSource();
+          if (
+            (source !== 'browser' || this.browserCameraSupported) &&
+            validateObservation(event.observation)
+          )
+            this.controller.observe(this.withKnownProfiles(event.observation), source);
         } else if (
-          event.type === 'observation' &&
-          (this.cameraSource() !== 'browser' || this.browserCameraSupported) &&
-          validateObservation(event.observation)
-        )
-          this.controller.observe(this.withKnownProfiles(event.observation));
-        else if (
           event.type === 'vad' &&
           typeof event.speaking === 'boolean' &&
           event.interactionId === this.audioInteraction &&

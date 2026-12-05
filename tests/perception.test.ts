@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
+import { DEFAULT_PRESENCE_TIMINGS } from '../shared/presence-timings.js';
+import type { PerceptionObservation } from '../shared/types.js';
 import { openDatabase, ProfileRepository } from '../server/storage.js';
 import { SessionController } from '../server/controller.js';
 import { PerceptionBridge } from '../server/perception.js';
@@ -42,19 +44,25 @@ function fixture(t: TestContext) {
     db.close();
   });
   let sequence = 0;
-  const observe = (profileId: string | null = null) => {
+  let capturedAt = now;
+  const observe = (
+    profileId: string | null = null,
+    overrides: Partial<PerceptionObservation> = {},
+  ) => {
     controller.heartbeat();
+    capturedAt = overrides.observedAt ?? now;
     worker.message({
       type: 'observation',
       observation: {
         schemaVersion: 1,
         producerBootId: 'camera',
         sequence: ++sequence,
-        observedAt: now,
+        observedAt: capturedAt,
         health: 'ok',
         presence: true,
         engaged: true,
         people: [{ trackId: 'one', profileId }],
+        ...overrides,
       },
     });
   };
@@ -65,6 +73,21 @@ function fixture(t: TestContext) {
     worker,
     controller,
     observe,
+    useBrowserCamera() {
+      bridge.setCameraSource('browser');
+      worker.message({ type: 'camera_source_status', source: 'browser' });
+    },
+    repeatBrowserFrame() {
+      const healthy = now - capturedAt < 2000;
+      observe(null, {
+        observedAt: capturedAt,
+        health: healthy ? 'ok' : 'unavailable',
+        presence: healthy,
+        engaged: healthy,
+        people: healthy ? [{ trackId: 'one', profileId: null }] : [],
+      });
+      controller.tick();
+    },
     advance(ms: number) {
       now += ms;
     },
@@ -79,6 +102,109 @@ function fixture(t: TestContext) {
     },
   };
 }
+
+test('une brève interruption des images navigateur ne redémarre pas la conversation', (t) => {
+  const f = fixture(t);
+  f.useBrowserCamera();
+  const id = f.ready();
+  assert.equal(f.controller.sessionState().mode, 3);
+
+  f.advance(1900);
+  f.repeatBrowserFrame();
+  f.advance(200);
+  f.repeatBrowserFrame();
+  assert.equal(f.controller.snapshot().state.presence.health, 'unavailable');
+  // An immediate provider acknowledgement allows a new greeting if the watchdog closed.
+  if (f.controller.sessionState().phase === 'closing') f.controller.sessionClosed(id);
+
+  f.advance(400);
+  f.observe();
+  f.advance(500);
+  f.observe();
+  assert.equal(f.controller.scope().interactionId, id);
+  assert.equal(f.controller.sessionState().phase, 'ready');
+  assert.equal(f.controller.snapshot().state.presence.health, 'ok');
+});
+
+test('des répétitions ne repoussent pas la fermeture au-delà de trois secondes sans capture', (t) => {
+  const f = fixture(t);
+  f.useBrowserCamera();
+  f.ready();
+
+  f.advance(1999);
+  f.repeatBrowserFrame();
+  f.advance(1000);
+  f.repeatBrowserFrame();
+  assert.equal(f.controller.sessionState().phase, 'ready');
+  assert.equal(f.controller.snapshot().state.presence.health, 'unavailable');
+  f.advance(1);
+  f.repeatBrowserFrame();
+  assert.equal(f.controller.sessionState().phase, 'closing');
+  assert.equal(f.controller.sessionState().reason, 'Perception sans nouvelles observations.');
+});
+
+test('la perte du worker ne bénéficie pas du délai des images navigateur', (t) => {
+  const f = fixture(t);
+  f.useBrowserCamera();
+  f.ready();
+  f.worker.close();
+  f.advance(2000);
+  f.controller.heartbeat();
+  f.controller.tick();
+  assert.equal(f.controller.sessionState().phase, 'closing');
+});
+
+test('un départ réellement observé après une interruption conserve son délai normal', (t) => {
+  const f = fixture(t);
+  f.useBrowserCamera();
+  f.controller.setPresenceTimings({
+    ...DEFAULT_PRESENCE_TIMINGS,
+    absenceMs: 200,
+    disengagementMs: 200,
+  });
+  f.ready();
+  f.advance(2100);
+  f.repeatBrowserFrame();
+  f.observe(null, { presence: false, engaged: false, people: [] });
+  f.advance(200);
+  f.controller.tick();
+  assert.equal(f.controller.sessionState().reason, 'Fin de présence.');
+});
+
+test('la vie privée et l’arrêt manuel s’appliquent pendant une interruption d’images navigateur', async (t) => {
+  for (const reason of ['privacy', 'stop'] as const) {
+    await t.test(reason, (t) => {
+      const f = fixture(t);
+      f.useBrowserCamera();
+      f.controller.setPrivacyMode(true);
+      const id = f.ready();
+      f.advance(2100);
+      f.repeatBrowserFrame();
+      assert.equal(f.controller.sessionState().phase, 'ready');
+
+      if (reason === 'privacy') {
+        const people = [
+          { trackId: 'one', profileId: null },
+          { trackId: 'two', profileId: null },
+        ];
+        f.observe(null, { people });
+        f.advance(100);
+        f.observe(null, { people });
+        assert.equal(f.controller.sessionState().reason, 'Mode vie privée : plusieurs personnes.');
+      } else {
+        f.controller.command({ type: 'stop' });
+        assert.equal(f.controller.sessionState().reason, 'Arrêt manuel.');
+        f.controller.sessionClosed(id);
+        f.observe();
+        f.advance(500);
+        f.observe();
+        assert.equal(f.controller.sessionState().phase, 'idle');
+        assert.equal(f.controller.sessionState().manualStop, true);
+      }
+    });
+  }
+});
+
 test('enrôlement explicite, signature normalisée, expiration et purge du profil', (t) => {
   const f = fixture(t);
   const profile = f.profiles.create('Test');
