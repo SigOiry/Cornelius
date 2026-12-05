@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ConversationMap } from '../web/components/ConversationMap.js';
+import { ConversationMap, mapRouteStyles } from '../web/components/ConversationMap.js';
 import { Card } from '../web/components/Mirror.js';
 import type { DisplayCard } from '../shared/types.js';
 import { illustrationPrompt } from '../server/image-illustration.js';
@@ -75,7 +75,7 @@ test('les tuiles d’itinéraires fictifs lient les descriptions aux tracés par
       assert.match(
         markup,
         new RegExp(
-          `<dt><span class="card-route-number"[^>]*${color}[^>]*>${index + 1}</span>\\s*${label}`,
+          `<dt style="color:${color}"><span class="card-route-number"[^>]*${color}[^>]*>${index + 1}</span>\\s*${label}`,
           'u',
         ),
       );
@@ -88,6 +88,13 @@ test('les tuiles d’itinéraires fictifs lient les descriptions aux tracés par
 
 test('la carte d’itinéraires ne déclenche pas d’illustration générée', () => {
   assert.equal(illustrationPrompt(fixture), null);
+});
+
+test('un trajet partiel garde le numéro de l’option écrite', () => {
+  if (fixture.content.cardType !== 'module' || !fixture.content.map) assert.fail();
+  const { map } = fixture.content;
+  const [route] = mapRouteStyles({ ...map, routes: [map.routes[0]!] }, ['Bus B', 'Bus A']);
+  assert.equal(route?.number, 2);
 });
 
 test('un tracé franchit l’antiméridien par le chemin court même avec un repère à Greenwich', () => {

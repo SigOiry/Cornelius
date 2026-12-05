@@ -592,7 +592,15 @@ export const Card = memo(function Card({
 }) {
   const content = card.content;
   const map = content.cardType === 'module' ? content.map : undefined;
-  const routes = map ? mapRouteStyles(map) : undefined;
+  const routes =
+    map && content.cardType === 'module'
+      ? mapRouteStyles(
+          map,
+          content.addonId === 'transports_fvg'
+            ? content.items.map(({ label }) => label)
+            : undefined,
+        )
+      : undefined;
   const Tile = map ? 'section' : 'article';
   // Une image s’affiche seule : ni titre, ni prompt (parfois en anglais pour le modèle).
   if (content.cardType === 'image')

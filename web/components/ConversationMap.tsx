@@ -11,14 +11,20 @@ const initialView = { x: width / 2, y: height / 2, zoom: 1 };
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /** Palette, numéros et motifs communs à la carte, à sa légende et aux descriptions. */
-export function mapRouteStyles(map: MapData) {
+export function mapRouteStyles(map: MapData, optionLabels?: readonly string[]) {
   const taken = new Set<string>();
   return map.routes.map((route, index) => {
     const color = [route.color, colors[index], ...colors].find(
       (candidate) => candidate !== undefined && !taken.has(candidate.toLowerCase()),
     )!;
     taken.add(color.toLowerCase());
-    return { label: route.label, number: index + 1, color, dash: dashes[index] };
+    const optionIndex = optionLabels?.indexOf(route.label) ?? -1;
+    return {
+      label: route.label,
+      number: (optionIndex < 0 ? index : optionIndex) + 1,
+      color,
+      dash: dashes[index],
+    };
   });
 }
 
