@@ -593,7 +593,7 @@ export const Card = memo(function Card({
   const content = card.content;
   const map = content.cardType === 'module' ? content.map : undefined;
   const routes = map ? mapRouteStyles(map) : undefined;
-  const Surface = map ? 'section' : 'div';
+  const Tile = map ? 'section' : 'article';
   // Une image s’affiche seule : ni titre, ni prompt (parfois en anglais pour le modèle).
   if (content.cardType === 'image')
     return (
@@ -612,15 +612,13 @@ export const Card = memo(function Card({
         </div>
       </article>
     );
-  return (
-    <article
-      className={`display-card ${secondary ? 'display-card-secondary' : 'display-card-main'}${map ? ' display-card-map' : ''}`}
+  const options = (
+    <Tile
+      className={`display-card ${secondary ? 'display-card-secondary' : 'display-card-main'}`}
       data-kind={cardKind(card)}
-      data-stale={
-        (map && content.cardType === 'module' && (card.stale || content.stale)) || undefined
-      }
+      aria-label={map ? content.title : undefined}
     >
-      <Surface className="card-surface" aria-label={map ? content.title : undefined}>
+      <div className="card-surface">
         <header className="card-heading">
           <span className="card-kicker">{cardKicker(card)}</span>
           <h2>{content.title}</h2>
@@ -688,8 +686,23 @@ export const Card = memo(function Card({
             </span>
           </div>
         )}
-      </Surface>
-      {map && <ConversationMap key={card.id} map={map} routes={routes} />}
-    </article>
+      </div>
+    </Tile>
+  );
+  return map ? (
+    <div
+      className={`display-card-map${secondary ? ' display-card-map-compact' : ''}`}
+      data-stale={(content.cardType === 'module' && (card.stale || content.stale)) || undefined}
+    >
+      {options}
+      <ConversationMap
+        key={card.id}
+        map={map}
+        routes={routes}
+        useFvgBackground={content.cardType === 'module' && content.addonId === 'transports_fvg'}
+      />
+    </div>
+  ) : (
+    options
   );
 });

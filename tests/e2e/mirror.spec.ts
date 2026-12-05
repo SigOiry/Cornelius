@@ -209,8 +209,31 @@ test('la carte de conversation permet de zoomer, déplacer et sélectionner un r
     await svg.focus();
     await svg.press('ArrowRight');
     await expect(svg).not.toHaveAttribute('viewBox', initial!);
+    for (const viewport of [
+      { width: 1440, height: 1000 },
+      { width: 882, height: 720 },
+      { width: 740, height: 360 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(svg).toBeInViewport({ ratio: 0.95 });
+      await expect(text.locator('dd').last()).toBeInViewport({ ratio: 0.95 });
+      const [optionsBox, mapBox, svgBox] = await Promise.all([
+        text.boundingBox(),
+        map.boundingBox(),
+        svg.boundingBox(),
+      ]);
+      expect(optionsBox!.x + optionsBox!.width).toBeLessThanOrEqual(viewport.width / 2);
+      expect(mapBox!.x).toBeGreaterThan(viewport.width / 2);
+      expect(svgBox!.height).toBeGreaterThanOrEqual(110);
+      expect(await map.evaluate((tile) => tile.previousElementSibling?.tagName)).toBe('SECTION');
+    }
     await page.setViewportSize({ width: 720, height: 1280 });
     await expect(map.getByRole('button', { name: 'Recentrer la carte' })).toBeInViewport();
+    await expect(svg).toBeInViewport({ ratio: 0.9 });
+    await page.setViewportSize({ width: 320, height: 740 });
+    const [narrowText, narrowMap] = await Promise.all([text.boundingBox(), map.boundingBox()]);
+    expect(narrowText!.y + narrowText!.height).toBeLessThan(narrowMap!.y);
+    await svg.scrollIntoViewIfNeeded();
     await expect(svg).toBeInViewport({ ratio: 0.9 });
     await page.setViewportSize({ width: 390, height: 844 });
     const bounds = await text.boundingBox();
@@ -233,10 +256,209 @@ test('la carte de conversation permet de zoomer, déplacer et sélectionner un r
     ).toBeInViewport({
       ratio: 0.75,
     });
+    await page.setViewportSize({ width: 882, height: 720 });
+    await expect(page.locator('.mirror-card-rail-main .conversation-map > svg')).toBeInViewport({
+      ratio: 0.95,
+    });
+    await expect(
+      page.locator('.mirror-card-rail-secondary .conversation-map > svg'),
+    ).toBeInViewport({ ratio: 0.95 });
   } finally {
     fixture.close();
   }
 });
+
+function fvgMapCard(state: StateEvent['state']): DisplayCard {
+  return {
+    ...answerCard(state, 'fvg', 'Prochain trajet FVG'),
+    content: {
+      schemaVersion: 1,
+      cardType: 'module',
+      addonId: 'transports_fvg',
+      instanceRef: null,
+      snapshotId: 'fvg',
+      stale: false,
+      title: 'Prochain trajet FVG',
+      primaryValue: null,
+      subtitle: null,
+      description: null,
+      items: [{ label: 'Ligne 10', value: '10 min · direct' }],
+      sources: [],
+      map: {
+        label: 'Trajet FVG',
+        markers: [],
+        routes: [
+          {
+            label: 'Ligne 10',
+            points: [
+              { lon: 13.47, lat: 45.95 },
+              { lon: 13.5, lat: 45.97 },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+const fvgBackground = '**/api/map-background/fvg*';
+
+test('le fond FVG local partage la projection du trajet et se charge une seule fois', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  const feature = (kind: string, type: string, coordinates: unknown) => ({
+    type: 'Feature',
+    properties: { kind },
+    geometry: { type, coordinates },
+  });
+  const ring = [
+    [13.481, 45.953],
+    [13.486, 45.953],
+    [13.486, 45.956],
+    [13.481, 45.956],
+    [13.481, 45.953],
+  ];
+  await page.route(fvgBackground, (route) => {
+    requests.push(`${route.request().method()} ${route.request().url()}`);
+    return route.fulfill({
+      json: {
+        type: 'FeatureCollection',
+        features: [
+          feature('road', 'LineString', [
+            [13.47, 45.95],
+            [13.5, 45.97],
+          ]),
+          feature('road', 'LineString', [
+            [12.4, 46.5],
+            [12.5, 46.6],
+          ]),
+          feature('water', 'MultiLineString', [
+            [
+              [13.469, 45.95],
+              [13.469, 45.955],
+            ],
+          ]),
+          feature('water', 'Polygon', [ring]),
+          feature('park', 'MultiPolygon', [[ring]]),
+        ],
+      },
+    });
+  });
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () =>
+      new AudioContext().createMediaStreamDestination().stream;
+  });
+  const fixture = await mirrorFixture(page, (state) => {
+    converse(state);
+    const card = fvgMapCard(state);
+    if (card.content.cardType !== 'module') throw new Error('Carte de module attendue.');
+    state.cards = [{ ...card, content: { ...card.content, map: undefined } }];
+  });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Activer la voix' }).click();
+    await expect(page.getByRole('heading', { name: 'Prochain trajet FVG' })).toBeVisible();
+    await expect(page.getByRole('figure', { name: 'Trajet FVG' })).toHaveCount(0);
+    expect(requests).toEqual([]);
+    fixture.publish((state) => {
+      const card = fvgMapCard(state);
+      if (card.content.cardType !== 'module') throw new Error('Carte de module attendue.');
+      state.cards = [{ ...card, content: { ...card.content, addonId: 'transit' } }];
+    });
+    const map = page.getByRole('figure', { name: 'Trajet FVG' });
+    await expect(map.getByText('Carte schématique')).toBeVisible();
+    expect(requests).toEqual([]);
+    fixture.publish((state) => {
+      state.cards = [fvgMapCard(state)];
+    });
+    await expect(map.getByText('© OpenStreetMap contributors')).toBeVisible();
+    const svg = map.locator(':scope > svg');
+    const road = svg.locator('path[data-kind="road"]');
+    await expect(road).toHaveCount(1);
+    await expect(road).toHaveCSS('stroke', 'rgb(115, 128, 120)');
+    await expect(svg.locator('path[data-kind="water"]')).toHaveCount(2);
+    await expect(svg.locator('path[data-kind="park"]')).toHaveCSS('fill', 'rgb(62, 89, 70)');
+    const route = svg.locator('polyline');
+    const expectAligned = async () => {
+      const endpoints = await road.evaluate((path: SVGPathElement) =>
+        [0, path.getTotalLength()].map((length) => {
+          const { x, y } = path.getPointAtLength(length);
+          return [x, y];
+        }),
+      );
+      const coordinates = (await route.getAttribute('points'))!
+        .split(' ')
+        .map((point) => point.split(',').map(Number));
+      endpoints.forEach(([x, y], index) => {
+        expect(x).toBeCloseTo(coordinates[index]![0]!, 1);
+        expect(y).toBeCloseTo(coordinates[index]![1]!, 1);
+      });
+    };
+    await expectAligned();
+    const initial = await svg.getAttribute('viewBox');
+    await map.getByRole('button', { name: 'Zoom avant' }).click();
+    await expect(svg).not.toHaveAttribute('viewBox', initial!);
+    await expectAligned();
+    fixture.publish((state) => {
+      state.cards = [{ ...fvgMapCard(state), id: 'new-fvg' }];
+    });
+    await expect(svg).toHaveAttribute('viewBox', initial!);
+    await expect(map.getByText('© OpenStreetMap contributors')).toBeVisible();
+    expect(requests).toEqual([`GET ${origin}/api/map-background/fvg`]);
+  } finally {
+    fixture.close();
+  }
+});
+
+for (const [label, response] of [
+  ['non configuré', { status: 404 }],
+  [
+    'hors limites',
+    {
+      json: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { kind: 'road' },
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [13.47, 45.95],
+                [999, 45.97],
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+] as const) {
+  test(`un fond FVG ${label} conserve la carte schématique`, async ({ page }) => {
+    await page.route(fvgBackground, (route) => route.fulfill(response));
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () =>
+        new AudioContext().createMediaStreamDestination().stream;
+    });
+    const fixture = await mirrorFixture(page, (state) => {
+      converse(state);
+      state.cards = [fvgMapCard(state)];
+    });
+    try {
+      await page.goto('/');
+      const requested = page.waitForResponse(fvgBackground);
+      await page.getByRole('button', { name: 'Activer la voix' }).click();
+      await requested;
+      const map = page.getByRole('figure', { name: 'Trajet FVG' });
+      await expect(map.getByText('Carte schématique')).toBeVisible();
+      await expect(map.locator(':scope > svg polyline')).toHaveCount(1);
+      await expect(map.getByText('© OpenStreetMap contributors')).toHaveCount(0);
+    } finally {
+      fixture.close();
+    }
+  });
+}
 
 async function expectCenteredMirror(page: Page) {
   await expect(

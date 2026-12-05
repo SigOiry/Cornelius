@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { CardMap as MapData, MapPoint } from '../../shared/addons';
+import { loadFvgMapBackground, projectBackground } from './FvgMapBackground';
 
 const width = 360;
 const height = 200;
@@ -71,17 +72,50 @@ function project(map: MapData) {
     x: width / 2 + (x - (left + right) / 2) * scale,
     y: height / 2 + (y - (top + bottom) / 2) * scale,
   });
-  return { markers: markers.map(fit), routes: routes.map((route) => route.map(fit)) };
+  const centerX = (left + right) / 2;
+  const revolution = 360 * ratio;
+  return {
+    markers: markers.map(fit),
+    routes: routes.map((route) => route.map(fit)),
+    point: (point: MapPoint) => {
+      const { x, y } = coordinates(point);
+      // Le fond peut s'étendre de part et d'autre de la coupure du trajet.
+      return fit({ x: x + Math.round((centerX - x) / revolution) * revolution, y });
+    },
+  };
 }
 
 export function ConversationMap({
   map,
   routes = mapRouteStyles(map),
+  useFvgBackground = false,
 }: {
   map: MapData;
   routes?: ReturnType<typeof mapRouteStyles>;
+  useFvgBackground?: boolean;
 }) {
   const projected = useMemo(() => project(map), [map]);
+  const [background, setBackground] = useState<Awaited<ReturnType<typeof loadFvgMapBackground>>>(
+    [],
+  );
+  useEffect(() => {
+    if (!useFvgBackground || (!map.routes.length && !map.markers.length)) return;
+    let active = true;
+    void loadFvgMapBackground().then((result) => {
+      if (active) setBackground(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [useFvgBackground, map.routes.length, map.markers.length]);
+  const backgroundPaths = useMemo(
+    () =>
+      useFvgBackground && (map.routes.length > 0 || map.markers.length > 0)
+        ? projectBackground(background, projected.point, width, height)
+        : [],
+    [background, projected, useFvgBackground, map.routes.length, map.markers.length],
+  );
+  const geographic = backgroundPaths.length > 0;
   const [view, setView] = useState(initialView);
   const [selected, setSelected] = useState<number | null>(null);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -106,9 +140,13 @@ export function ConversationMap({
   };
 
   return (
-    <figure className="conversation-map" aria-label={map.label}>
+    <figure
+      className="conversation-map"
+      aria-label={map.label}
+      data-geographic={geographic || undefined}
+    >
       <div className="conversation-map-toolbar">
-        <span>Carte schématique</span>
+        <span>{geographic ? 'Carte des itinéraires' : 'Carte schématique'}</span>
         <div>
           <button
             type="button"
@@ -162,6 +200,20 @@ export function ConversationMap({
           drag.current = null;
         }}
       >
+        {geographic && (
+          <g className="conversation-map-background" aria-hidden="true">
+            {backgroundPaths.map(({ kind, d, polygon }, index) => (
+              <path
+                key={index}
+                d={d}
+                data-kind={kind}
+                data-area={polygon || undefined}
+                fillRule="evenodd"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+        )}
         {routes.map((route, index) => (
           <polyline
             key={index}
@@ -207,44 +259,56 @@ export function ConversationMap({
           );
         })}
       </svg>
-      <figcaption aria-live="polite">
-        {marker ? (
-          <span>
-            {kinds[marker.kind]} : {marker.label}
-            {Number.isFinite(observedTime) && (
-              <>
-                {' '}
-                · relevé{' '}
-                <time dateTime={observedAt}>
-                  {new Date(observedTime).toLocaleString('fr-FR', {
-                    timeZone: 'UTC',
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                  })}{' '}
-                  UTC
-                </time>
-              </>
-            )}
-          </span>
-        ) : routes.length ? (
-          routes.map((route) => (
-            <span key={route.number} className="conversation-map-leg">
-              <span className="card-route-number" style={{ borderColor: route.color }}>
-                {route.number}
-              </span>
-              <svg className="conversation-map-swatch" viewBox="0 0 32 8" aria-hidden="true">
-                <path
-                  d="M1 4h30"
-                  stroke={route.color}
-                  strokeWidth="2"
-                  strokeDasharray={route.dash}
-                />
-              </svg>
-              {route.label}
+      <figcaption>
+        <div className="conversation-map-legend" aria-live="polite">
+          {marker ? (
+            <span>
+              {kinds[marker.kind]} : {marker.label}
+              {Number.isFinite(observedTime) && (
+                <>
+                  {' '}
+                  · relevé{' '}
+                  <time dateTime={observedAt}>
+                    {new Date(observedTime).toLocaleString('fr-FR', {
+                      timeZone: 'UTC',
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })}{' '}
+                    UTC
+                  </time>
+                </>
+              )}
             </span>
-          ))
-        ) : (
-          'Sélectionnez un repère.'
+          ) : routes.length ? (
+            routes.map((route) => (
+              <span key={route.number} className="conversation-map-leg">
+                <span className="card-route-number" style={{ borderColor: route.color }}>
+                  {route.number}
+                </span>
+                <svg className="conversation-map-swatch" viewBox="0 0 32 8" aria-hidden="true">
+                  <path
+                    d="M1 4h30"
+                    stroke={route.color}
+                    strokeWidth="2"
+                    strokeDasharray={route.dash}
+                  />
+                </svg>
+                {route.label}
+              </span>
+            ))
+          ) : (
+            'Sélectionnez un repère.'
+          )}
+        </div>
+        {geographic && (
+          <a
+            className="conversation-map-attribution"
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            © OpenStreetMap contributors
+          </a>
         )}
       </figcaption>
     </figure>
