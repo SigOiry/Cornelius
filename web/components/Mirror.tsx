@@ -7,7 +7,7 @@ import { BrowserCamera } from '../camera/BrowserCamera';
 import { Orb } from './Orb';
 import { AmbientModules } from './AmbientModules';
 import { CardIconView } from './card-icons';
-import { ConversationMap } from './ConversationMap';
+import { ConversationMap, mapRouteStyles } from './ConversationMap';
 import { rowKind } from './fit';
 import { AlarmRinging } from './AlarmRinging';
 import { AlarmBand } from './AlarmBand';
@@ -592,6 +592,8 @@ export const Card = memo(function Card({
 }) {
   const content = card.content;
   const map = content.cardType === 'module' ? content.map : undefined;
+  const routes = map ? mapRouteStyles(map) : undefined;
+  const Surface = map ? 'section' : 'div';
   // Une image s’affiche seule : ni titre, ni prompt (parfois en anglais pour le modèle).
   if (content.cardType === 'image')
     return (
@@ -614,8 +616,11 @@ export const Card = memo(function Card({
     <article
       className={`display-card ${secondary ? 'display-card-secondary' : 'display-card-main'}${map ? ' display-card-map' : ''}`}
       data-kind={cardKind(card)}
+      data-stale={
+        (map && content.cardType === 'module' && (card.stale || content.stale)) || undefined
+      }
     >
-      <div className="card-surface">
+      <Surface className="card-surface" aria-label={map ? content.title : undefined}>
         <header className="card-heading">
           <span className="card-kicker">{cardKicker(card)}</span>
           <h2>{content.title}</h2>
@@ -634,19 +639,34 @@ export const Card = memo(function Card({
           {content.description && <p className="card-description">{content.description}</p>}
           {content.items.length > 0 && (
             <dl className="card-items">
-              {content.items.map((item, index) => (
-                <div key={`${item.label}-${index}`} data-row={rowKind(item)}>
-                  <dt>
-                    {'icon' in item && item.icon && <CardIconView name={item.icon} />}
-                    {item.label}
-                  </dt>
-                  <dd>{item.value}</dd>
-                </div>
-              ))}
+              {content.items.map((item, index) => {
+                const matches = routes?.filter((route) => route.label === item.label);
+                const route =
+                  matches?.length === 1 &&
+                  content.items.filter(({ label }) => label === item.label).length === 1
+                    ? matches[0]
+                    : undefined;
+                return (
+                  <div key={`${item.label}-${index}`} data-row={rowKind(item)}>
+                    <dt>
+                      {route && (
+                        <>
+                          <span className="card-route-number" style={{ borderColor: route.color }}>
+                            {route.number}
+                          </span>{' '}
+                        </>
+                      )}
+                      {'icon' in item && item.icon && <CardIconView name={item.icon} />}
+                      {item.label}
+                    </dt>
+                    <dd>{item.value}</dd>
+                  </div>
+                );
+              })}
             </dl>
           )}
         </div>
-        {map && <ConversationMap key={card.id} map={map} />}
+
         {card.sources.length > 0 && (
           <div className="card-source">
             <span>
@@ -668,7 +688,8 @@ export const Card = memo(function Card({
             </span>
           </div>
         )}
-      </div>
+      </Surface>
+      {map && <ConversationMap key={card.id} map={map} routes={routes} />}
     </article>
   );
 });

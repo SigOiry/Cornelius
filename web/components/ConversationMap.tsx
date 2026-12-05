@@ -4,9 +4,22 @@ import type { CardMap as MapData, MapPoint } from '../../shared/addons';
 const width = 360;
 const height = 200;
 const colors = ['#67dfff', '#ffb86b', '#a8e884', '#deafff', '#ff9fac', '#e9dc79'];
+const dashes = [undefined, '10 5', '2 5', '12 5 2 5', '5 3 2 3', '4 6'];
 const kinds = { origin: 'Départ', destination: 'Arrivée', stop: 'Arrêt', vehicle: 'Véhicule' };
 const initialView = { x: width / 2, y: height / 2, zoom: 1 };
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/** Palette, numéros et motifs communs à la carte, à sa légende et aux descriptions. */
+export function mapRouteStyles(map: MapData) {
+  const taken = new Set<string>();
+  return map.routes.map((route, index) => {
+    const color = [route.color, colors[index], ...colors].find(
+      (candidate) => candidate !== undefined && !taken.has(candidate.toLowerCase()),
+    )!;
+    taken.add(color.toLowerCase());
+    return { label: route.label, number: index + 1, color, dash: dashes[index] };
+  });
+}
 
 /** Place la coupure dans le plus grand intervalle vide et déroule chaque tracé. */
 function project(map: MapData) {
@@ -61,7 +74,13 @@ function project(map: MapData) {
   return { markers: markers.map(fit), routes: routes.map((route) => route.map(fit)) };
 }
 
-export function ConversationMap({ map }: { map: MapData }) {
+export function ConversationMap({
+  map,
+  routes = mapRouteStyles(map),
+}: {
+  map: MapData;
+  routes?: ReturnType<typeof mapRouteStyles>;
+}) {
   const projected = useMemo(() => project(map), [map]);
   const [view, setView] = useState(initialView);
   const [selected, setSelected] = useState<number | null>(null);
@@ -143,13 +162,14 @@ export function ConversationMap({ map }: { map: MapData }) {
           drag.current = null;
         }}
       >
-        {map.routes.map((route, index) => (
+        {routes.map((route, index) => (
           <polyline
             key={index}
             points={projected.routes[index]!.map(({ x, y }) => `${x},${y}`).join(' ')}
             fill="none"
-            stroke={route.color ?? colors[index]}
-            strokeWidth={4}
+            stroke={route.color}
+            strokeWidth={Math.max(2.5, 5 - index * 0.5)}
+            strokeDasharray={route.dash}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
@@ -206,10 +226,20 @@ export function ConversationMap({ map }: { map: MapData }) {
               </>
             )}
           </span>
-        ) : map.routes.length ? (
-          map.routes.map((route, index) => (
-            <span key={index} className="conversation-map-leg">
-              <span aria-hidden="true" style={{ backgroundColor: route.color ?? colors[index] }} />
+        ) : routes.length ? (
+          routes.map((route) => (
+            <span key={route.number} className="conversation-map-leg">
+              <span className="card-route-number" style={{ borderColor: route.color }}>
+                {route.number}
+              </span>
+              <svg className="conversation-map-swatch" viewBox="0 0 32 8" aria-hidden="true">
+                <path
+                  d="M1 4h30"
+                  stroke={route.color}
+                  strokeWidth="2"
+                  strokeDasharray={route.dash}
+                />
+              </svg>
               {route.label}
             </span>
           ))

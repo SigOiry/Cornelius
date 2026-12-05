@@ -706,7 +706,9 @@ export class AddonRuntime {
             title: outcome.presentation.title,
             value: outcome.presentation.primaryValue,
             summary: outcome.presentation.summary,
-            data: outcome.snapshot.data,
+            // La géométrie peut figurer sous n’importe quelle clé du relevé. Pour une
+            // carte géographique, seule la présentation textuelle est communiquée au modèle.
+            data: outcome.card.map ? null : outcome.snapshot.data,
             snapshotId: outcome.snapshot.snapshotId,
             stale: outcome.stale,
           },

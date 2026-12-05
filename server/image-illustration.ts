@@ -6,7 +6,7 @@ export function illustrationPrompt(card: Pick<DisplayCard, 'content' | 'stale'>)
   if (
     content.cardType === 'image' ||
     card.stale ||
-    (content.cardType === 'module' && content.stale)
+    (content.cardType === 'module' && (content.stale || content.map))
   )
     return null;
 

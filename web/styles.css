@@ -891,7 +891,7 @@ body {
   flex-shrink: 0;
   gap: 5px;
   min-width: 0;
-  margin: 0.75em 0 0;
+  margin: 0;
   padding: 6px 8px;
   border: 1px solid #6f9fa77a;
   border-radius: 12px;
@@ -924,7 +924,7 @@ body {
   opacity: 0.5;
   cursor: default;
 }
-.conversation-map svg {
+.conversation-map > svg {
   display: block;
   width: 100%;
   height: clamp(85px, 22dvh, 185px);
@@ -937,7 +937,7 @@ body {
   touch-action: none;
   cursor: grab;
 }
-.conversation-map svg:active {
+.conversation-map > svg:active {
   cursor: grabbing;
 }
 .conversation-map :focus-visible {
@@ -983,17 +983,40 @@ body {
   align-items: center;
   gap: 0.35em;
 }
-.conversation-map-leg > span {
-  width: 0.8em;
-  height: 0.3em;
+.card-route-number {
+  display: inline-block;
+  min-width: 1.4em;
+  border: 1px solid;
   border-radius: 4px;
+  color: #e5eee6;
+  text-align: center;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-map-swatch {
+  width: 1.4em;
+  height: 0.5em;
   flex-shrink: 0;
 }
-.display-card-secondary .conversation-map svg {
+.display-card-secondary .conversation-map > svg {
   height: clamp(70px, 13dvh, 105px);
+}
+.display-card-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(8 * var(--mirror-scale));
+}
+.display-card-map > .card-surface {
+  padding: clamp(8px, calc(12 * var(--mirror-scale)), 20px);
+  border: 1px solid #6f9fa755;
+  border-radius: 12px;
+  background: #10191ff5;
 }
 .display-card-map .card-body {
   overflow: auto;
+}
+.display-card-map .card-heading::after {
+  display: none;
 }
 .display-card-image .card-surface {
   overflow: hidden;
@@ -1336,34 +1359,6 @@ body {
 
 /* Portrait peu haut (téléphone) : carte principale resserrée. */
 @media (orientation: portrait) and (max-height: 900px) {
-  /* Les cartes complémentaires gardent leur texte sans réduire la carte principale. */
-  .mirror-card-rail-secondary .conversation-map {
-    display: none;
-  }
-  .mirror-card-rail-main .conversation-map svg {
-    height: clamp(68px, 11dvh, 100px);
-  }
-  .mirror-page .mirror-card-rail-main .display-card-map .card-surface {
-    padding: calc(8 * var(--mirror-scale));
-    overflow-y: auto;
-  }
-  .mirror-card-rail-main .display-card-map .card-kicker,
-  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
-    .mirror-card-rail-secondary
-    .card-body,
-  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
-    .mirror-card-rail-secondary
-    .card-source {
-    display: none;
-  }
-  .mirror-page .mirror-card-rail-main .display-card-map .card-value {
-    font-size: calc(20 * var(--mirror-scale));
-  }
-  .mirror-stack:has(.mirror-card-rail-main .display-card-map)
-    .mirror-card-rail-secondary
-    .card-surface {
-    padding: calc(6 * var(--mirror-scale)) calc(12 * var(--mirror-scale));
-  }
   .display-card {
     --card-padding: calc(16 * var(--mirror-scale)) calc(18 * var(--mirror-scale));
   }
@@ -1542,6 +1537,63 @@ body {
   }
   .display-card-main .card-body:has(> :not(.card-items)) > .card-items > div:first-child {
     border-top: 0;
+  }
+}
+
+.display-card-map .card-body .card-items {
+  display: block;
+  margin: 0.4em 0 0;
+}
+.display-card-map .card-items > div {
+  display: flex;
+  padding: 0.35em 0;
+}
+.display-card-map .card-items > [data-row='text'] {
+  display: block;
+  padding: 0.35em 0;
+}
+.display-card-map.display-card-secondary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.display-card-map.display-card-secondary .card-source {
+  display: none;
+}
+@media (orientation: portrait) and (max-height: 900px), (max-height: 560px) {
+  .display-card-map {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .display-card-map:not([data-stale]) .card-kicker,
+  .display-card-map .card-source {
+    display: none;
+  }
+  .display-card-map[data-stale] .card-kicker {
+    display: flex;
+    margin-bottom: 3px;
+  }
+  .mirror-page .display-card-map .card-value {
+    margin-top: 4px;
+    font-size: var(--mirror-text);
+  }
+  .display-card-map .card-items {
+    font-size: var(--mirror-text-label);
+  }
+  .display-card-map .conversation-map > svg {
+    height: clamp(62px, 11dvh, 100px);
+  }
+  .display-card-map.display-card-secondary .conversation-map > svg {
+    height: clamp(54px, 8dvh, 75px);
+  }
+  .conversation-map button {
+    min-width: 24px;
+    min-height: 24px;
+  }
+  .conversation-map-toolbar > div {
+    gap: 2px;
+  }
+}
+@media (orientation: portrait) and (max-width: 560px) {
+  .mirror-card-rail-secondary .mirror-card-slot:has(> .display-card-map) {
+    grid-column: 1 / -1;
   }
 }
 
