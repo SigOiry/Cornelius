@@ -235,12 +235,14 @@ test('les modules sont rangés en trois groupes et se trouvent sans accents, mot
     .locator('summary')
     .getByRole('heading', { level: 3 })
     .allTextContents();
-  expect(titles).toEqual(['Heure', 'Météo', 'Transports', 'Ragator', 'Alarmes et rappels']);
+  // Le serveur e2e charge aussi la fixture du module externe Transports FVG.
+  expect(titles).toEqual(['Heure', 'Météo', 'Transports', 'Ragator', 'Bus test', 'Alarmes et rappels']);
   await page.screenshot({ path: `${screenshots}/admin-modules-groups.png`, fullPage: true });
 
   const search = page.getByLabel('Rechercher un module ou une source');
   await search.fill('bus');
   await expect(daily.locator('#module-transit')).toBeVisible();
+  await expect(daily.locator('#module-transports_fvg')).toBeVisible();
   await expect(daily.locator('#module-weather')).toBeHidden();
   await expect(home).toBeHidden();
   await expect(capabilities).toBeHidden();
