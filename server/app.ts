@@ -22,6 +22,7 @@ import { GREETING_MODES, isSilenceClose, type GreetingMode } from '../shared/con
 import { DELEGATION_MODES, type DelegationMode } from '../shared/delegation.js';
 import { dirname, join, resolve } from 'node:path';
 import { mkdtempSync } from 'node:fs';
+import { loadFvgBackground } from './map-background.js';
 import { tmpdir } from 'node:os';
 import { DiagnosticLog } from './logs.js';
 import { MemoryRepository } from './memory-store.js';
@@ -1182,6 +1183,13 @@ export async function createApp(
     },
   );
   app.get('/api/health', async () => ({ status: 'ok', version: coreVersion }));
+  const fvgBackground = await loadFvgBackground(config.fvgMapFile);
+  app.get('/api/map-background/fvg', async (request, reply) => {
+    if (request.url.includes('?'))
+      return reply.code(400).send({ error: 'Paramètres non acceptés.' });
+    if (!fvgBackground) return reply.code(404).send({ error: 'Fond de carte local indisponible.' });
+    return reply.type('application/geo+json').send(fvgBackground);
+  });
   app.get<{ Querystring: { role?: string } }>('/api/auth', async (request, reply) => {
     if (request.query.role === 'admin') {
       const id = adminIdentity(request);

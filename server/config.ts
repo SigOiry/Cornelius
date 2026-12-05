@@ -10,6 +10,8 @@ export interface AppConfig {
   origins: string[];
   secureCookies: boolean;
   staticRoot?: string;
+  /** Fond OpenStreetMap régional préparé hors ligne (GeoJSON). */
+  fvgMapFile?: string;
   openaiKey?: string;
   perceptionToken?: string;
   imageGenerationToken?: string;
@@ -159,5 +161,6 @@ export function loadConfig(): AppConfig & { port: number } {
     ],
     secureCookies: false,
     staticRoot: resolve('dist/web'),
+    fvgMapFile: process.env.CORNELIUS_FVG_MAP_FILE?.trim() || undefined,
   };
 }
